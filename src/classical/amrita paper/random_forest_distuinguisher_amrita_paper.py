@@ -1,0 +1,143 @@
+import numpy as np
+import pandas as pd
+import os
+import time
+import joblib
+print("Current working directory:")
+print(os.getcwd())
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import (
+    accuracy_score,
+    classification_report,
+    confusion_matrix
+)
+os.makedirs("models/rf/1m", exist_ok=True)
+
+MODEL_PATH = "models/rf/1m/rf_model.pkl"
+METRICS_PATH = "models/rf/1m/metrics.txt"
+N_ESTIMATORS = 100
+RANDOM_STATE = 42
+N_JOBS = -1
+
+
+def train_random_forest():
+
+    start_time = time.time()
+    # Load dataset
+    dataset_path = "../datasets/cc/1M/CCdataset-new-4.csv"
+    label_path = "../datasets/cc/1M/CClabel-new-4.csv"
+
+    print("Dataset path:", os.path.abspath(dataset_path))
+    print("Exists:", os.path.exists(dataset_path))
+
+    X = pd.read_csv(
+        dataset_path,
+        header=None,
+        dtype=str
+    )
+
+    Y = pd.read_csv(
+        label_path,
+        header=None
+    )
+
+    print("Raw X shape:", X.shape)
+    print("Raw Y shape:", Y.shape)
+    print("First sample length:", len(X.iloc[0, 0]))
+    print("First 20 bits:", X.iloc[0, 0][:20])
+    
+    X = np.array(
+    [[int(bit) for bit in sample] for sample in X.iloc[:, 0]],
+    dtype=np.uint8
+    )
+
+    Y = np.array(Y, dtype=np.uint8).ravel()
+
+    print("Converted X shape:", X.shape)
+    print("Converted Y shape:", Y.shape)
+    print("X dtype:", X.dtype)
+    print("Unique labels:", np.unique(Y))
+    print("Zeros:", np.sum(Y == 0))
+    print("Ones :", np.sum(Y == 1))
+    
+    X_train, X_test, Y_train, Y_test = train_test_split(
+    X,
+    Y,
+    test_size=0.2,
+    random_state=RANDOM_STATE,
+    stratify=Y
+    )
+
+    print("Training samples:", X_train.shape)
+    print("Testing samples :", X_test.shape)
+
+    print("Training zeros:", np.sum(Y_train == 0))
+    print("Training ones :", np.sum(Y_train == 1))
+    print("Testing zeros :", np.sum(Y_test == 0))
+    print("Testing ones  :", np.sum(Y_test == 1))
+    print("\nCreating Random Forest...")
+
+    rf = RandomForestClassifier(
+        n_estimators=N_ESTIMATORS,
+        random_state=RANDOM_STATE,
+        n_jobs=N_JOBS
+    )
+
+    print("Training Random Forest...")
+
+    train_start = time.time()
+
+    rf.fit(X_train, Y_train)
+
+    train_time = time.time() - train_start
+
+    print(f"Training completed in {train_time:.2f} seconds")
+    print("\nEvaluating model...")
+
+    train_pred = rf.predict(X_train)
+    test_pred = rf.predict(X_test)
+
+    train_acc = accuracy_score(Y_train, train_pred)
+    test_acc = accuracy_score(Y_test, test_pred)
+
+    print(f"Training Accuracy  : {train_acc:.4f}")
+    print(f"Testing Accuracy   : {test_acc:.4f}")
+
+    print("\nConfusion Matrix")
+    print(confusion_matrix(Y_test, test_pred))
+
+    print("\nClassification Report")
+    print(classification_report(Y_test, test_pred))
+
+
+    runtime = time.time() - start_time
+
+    joblib.dump(rf, MODEL_PATH)
+
+    print("Model saved.")
+
+    with open(METRICS_PATH, "w") as f:
+        f.write(f"Runtime (hours): {runtime/3600:.2f}\n")
+        f.write(f"Training Accuracy: {train_acc:.6f}\n")
+        f.write(f"Testing Accuracy: {test_acc:.6f}\n")
+        f.write(f"Training Samples: {X_train.shape[0]}\n")
+        f.write(f"Testing Samples: {X_test.shape[0]}\n")
+        f.write(f"Features: {X.shape[1]}\n")
+        f.write(f"Trees: {N_ESTIMATORS}\n")
+        f.write(f"Random State: {RANDOM_STATE}\n")
+
+        f.write("\nConfusion Matrix:\n")
+        f.write(np.array2string(confusion_matrix(Y_test, test_pred)))
+        f.write("\n\nClassification Report:\n")
+        f.write(classification_report(Y_test, test_pred))
+
+    print(f"Metrics saved to {METRICS_PATH}")
+    
+    # Metrics already written above
+    
+    print(rf.get_params())
+
+
+if __name__ == "__main__":
+        train_random_forest()

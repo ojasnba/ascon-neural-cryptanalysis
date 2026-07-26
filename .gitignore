@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+
+# Virtual environment
+.venv/
+
+# VS Code
+.vscode/
+
+# Trained models
+*.h5
+*.keras
+
+# Ignore datasets only
+src/datasets for amrita paper/
+
+# (Optional) Ignore generated outputs
+results/
+saved_models/
