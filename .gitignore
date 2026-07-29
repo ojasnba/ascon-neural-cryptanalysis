@@ -12,9 +12,20 @@ __pycache__/
 *.h5
 *.keras
 
-# Ignore datasets only
-src/datasets for amrita paper/
+# Ignore all datasets
+src/datasets for amrita paper/cc/*
+
+# Keep only the 1k dataset
+!src/datasets for amrita paper/cc/1k/
+!src/datasets for amrita paper/cc/1k/**
 
 # (Optional) Ignore generated outputs
 results/
 saved_models/
+# Generated during training
+temp/
+results/
+
+# Python cache
+__pycache__/
+*.pyc

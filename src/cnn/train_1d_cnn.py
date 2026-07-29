@@ -12,12 +12,33 @@ from keras.regularizers import l2
 
 from sklearn.model_selection import KFold
 import os
-os.makedirs("models/1dcnn/1m", exist_ok=True)
 import shutil
 
+from pathlib import Path
+
+import tensorflow as tf
+
+np.random.seed(42)
+tf.random.set_seed(42)
+
 bs = 5000;
-wdir = './freshly_trained_nets/'
-os.makedirs(wdir, exist_ok=True)
+
+# ===============================
+# Dataset Configuration
+# ===============================
+DATASET = "1k"          # Options: 1k, 10k, 100k, 1M
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATASET_DIR = BASE_DIR / "datasets for amrita paper" / "cc" / DATASET
+
+# Temporary checkpoint directory
+CHECKPOINT_DIR = BASE_DIR / "temp"
+CHECKPOINT_DIR.mkdir(exist_ok=True)
+
+wdir = str(CHECKPOINT_DIR) + "/"
+
+RESULTS_DIR = BASE_DIR / "results"
+RESULTS_DIR.mkdir(exist_ok=True)
 
 
 
@@ -73,8 +94,14 @@ def make_resnet(num_blocks=1, num_filters=32, num_outputs=1, d1=640, d2=640, wor
 def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=3):
   start_time = time.time()
   #train and evaluate
-  X = pd.read_csv("datasets/cc/1M/CCdataset-new-4.csv",header=None,dtype=str)
-  Y = pd.read_csv("datasets/cc/1M/CClabel-new-4.csv",header=None)
+  print(f"Using dataset: {DATASET}")
+  print(f"Dataset path: {DATASET_DIR}")
+
+  if not DATASET_DIR.exists():
+    raise FileNotFoundError(f"Dataset folder not found: {DATASET_DIR}")
+  
+  X = pd.read_csv(DATASET_DIR / "CCdataset-new-4.csv",header=None,dtype=str)
+  Y = pd.read_csv(DATASET_DIR / "CClabel-new-4.csv",header=None)
   print("Raw X shape:", X.shape)
   print("Raw Y shape:", Y.shape)
   print("First sample length:", len(X.iloc[0, 0]))
@@ -91,7 +118,11 @@ def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=3):
   print("Zeros:", np.sum(Y == 0))
   print("Ones :", np.sum(Y == 1))
 
-  kf = KFold(n_splits=5)
+  kf = KFold(
+    n_splits=5,
+    shuffle=True,
+    random_state=42
+  )
   
   best_val_accuracy = -float("inf")
   best_train_accuracy = 0
@@ -108,9 +139,10 @@ def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=3):
     #create learnrate schedule
     lr = LearningRateScheduler(cyclic_lr(10,0.002, 0.0001))
     #set up model checkpoint
-    check = make_checkpoint(wdir+'KFoldTempModel.h5')
-    
-    h = net.fit(X_train, Y_train, epochs=num_epochs, batch_size=bs,callbacks=[lr,check] , verbose=1, validation_data=(X_test, Y_test))
+    ckpt_path = CHECKPOINT_DIR / "KFoldTempModel.h5"
+    check = make_checkpoint(str(ckpt_path))
+
+    h = net.fit(X_train, Y_train, epochs=num_epochs, batch_size=bs, callbacks=[lr, check], verbose=1, validation_data=(X_test, Y_test))
     print(h.history.keys())
     print("======="*12, end="\n\n\n")
     # obtain validation accuracy for this fold (support both keras key names)
@@ -122,10 +154,9 @@ def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=3):
       kfold_val_accuracy = None
 
     if kfold_val_accuracy is not None and best_val_accuracy < kfold_val_accuracy:
-      shutil.copyfile(
-          wdir + 'KFoldTempModel.h5',
-          wdir + 'BestModel.h5'
-      )
+      best_model_path = CHECKPOINT_DIR / "BestModel.h5"
+      temp_model_path = CHECKPOINT_DIR / "KFoldTempModel.h5"
+      shutil.copyfile(temp_model_path, best_model_path)
 
       best_val_accuracy = kfold_val_accuracy
       best_fold = i
@@ -144,15 +175,8 @@ def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=3):
   print("Best fold:", best_fold)
   runtime = time.time() - start_time
   
-  model = load_model(wdir+'BestModel.h5', compile=False)
-  model_json = model.to_json()
-  with open(
-    "models/1dcnn/1m/model_ascon_PC-3-1dcnn.json","w")as json_file:
-      json_file.write(model_json)
-  # serialize weights to HDF5
-  model.save_weights("models/1dcnn/1m/model_ascon_PC-3-1dcnn.weights.h5")
-  print("Saved model to disk")
-  with open("models/1dcnn/1m/metrics.txt", "w") as f:
+
+  with open(RESULTS_DIR / "metrics.txt", "w") as f:
     f.write(f"Runtime (hours): {runtime/3600:.2f}\n")
     f.write(f"Best Training Accuracy: {best_train_accuracy}\n")
     f.write(f"Best Validation Accuracy: {best_val_accuracy}\n")
@@ -169,6 +193,12 @@ def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=3):
 
     f.write(f"Training Loss: {h.history['loss'][-1]}\n")
     f.write(f"Validation Loss: {h.history['val_loss'][-1]}\n")
-  return(model, h)
+  # return best model path (if saved) and last history
+  best_model_path = CHECKPOINT_DIR / "BestModel.h5"
+  if best_model_path.exists():
+    return(str(best_model_path), h)
+  return(None, h)
 
-train_ascon_distinguisher(5)
+if __name__ == "__main__":
+    train_ascon_distinguisher(5)
+print(f"\nMetrics saved to: {RESULTS_DIR / 'metrics.txt'}")
