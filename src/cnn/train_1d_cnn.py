@@ -106,7 +106,12 @@ def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=3):
   print("Raw Y shape:", Y.shape)
   print("First sample length:", len(X.iloc[0, 0]))
   print("First 20 bits:", X.iloc[0, 0][:20])
-  X = np.array([[int(bit) for bit in row] for row in X[0]],dtype=np.uint8)
+  if X.shape[1] == 1:
+    # One column containing a 640-bit string
+    X = np.array([[int(bit) for bit in row] for row in X[0]], dtype=np.uint8)
+  else:
+    # Already stored as 640 columns
+    X = X.astype(np.uint8).to_numpy()
   Y = np.array(Y, dtype=np.uint8).reshape(-1, 1)
   print("Converted X shape:", X.shape)
   print("Converted Y shape:", Y.shape)
@@ -201,4 +206,4 @@ def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=3):
 
 if __name__ == "__main__":
     train_ascon_distinguisher(5)
-print(f"\nMetrics saved to: {RESULTS_DIR / 'metrics.txt'}")
+    print(f"\nMetrics saved to: {RESULTS_DIR / 'metrics.txt'}")

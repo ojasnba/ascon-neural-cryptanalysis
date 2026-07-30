@@ -3,6 +3,7 @@ import pandas as pd
 import os
 import time
 import joblib
+
 print("Current working directory:")
 print(os.getcwd())
 from xgboost import XGBClassifier
@@ -12,9 +13,32 @@ from sklearn.metrics import (
     classification_report,
     confusion_matrix
 )
-os.makedirs("models/xgboost/1m", exist_ok=True)
-MODEL_PATH = "models/xgboost/1m/xgboost_model.json"
-METRICS_PATH = "models/xgboost/1m/metrics.txt"
+
+from pathlib import Path
+
+# ===============================
+# Configuration
+# ===============================
+DATASET = "1k"          # Options: 1k, 10k, 100k, 1M
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+
+DATASET_DIR = (
+    BASE_DIR /
+    "datasets for amrita paper" /
+    "cc" /
+    DATASET
+)
+
+RESULTS_DIR = BASE_DIR / "results"
+RESULTS_DIR.mkdir(exist_ok=True)
+
+MODELS_DIR = BASE_DIR / "models" / "xgboost"
+MODELS_DIR.mkdir(parents=True, exist_ok=True)
+
+MODEL_PATH = MODELS_DIR / f"xgboost_{DATASET}.json"
+METRICS_PATH = RESULTS_DIR / f"xgboost_{DATASET}_metrics.txt"
+
 N_ESTIMATORS = 100
 
 MAX_DEPTH = 6
@@ -24,12 +48,20 @@ RANDOM_STATE = 42
 N_JOBS = -1
 
 
+print("=" * 60)
+print("XGBoost Distinguisher")
+print("=" * 60)
+print(f"Dataset : {DATASET}")
+print(f"Path    : {DATASET_DIR}")
+print(f"Exists  : {DATASET_DIR.exists()}")
+print("=" * 60)
+
 def train_xgboost():
 
     start_time = time.time()
     # Load dataset
-    dataset_path = "../datasets/cc/1M/CCdataset-new-4.csv"
-    label_path = "../datasets/cc/1M/CClabel-new-4.csv"
+    dataset_path = DATASET_DIR / "CCdataset-new-4.csv"
+    label_path = DATASET_DIR / "CClabel-new-4.csv"
 
     print("Dataset path:", os.path.abspath(dataset_path))
     print("Exists:", os.path.exists(dataset_path))
@@ -50,10 +82,13 @@ def train_xgboost():
     print("First sample length:", len(X.iloc[0, 0]))
     print("First 20 bits:", X.iloc[0, 0][:20])
     
-    X = np.array(
-    [[int(bit) for bit in sample] for sample in X.iloc[:, 0]],
-    dtype=np.uint8
-    )
+    if X.shape[1] == 1:
+        X = np.array(
+            [[int(bit) for bit in sample] for sample in X.iloc[:, 0]],
+            dtype=np.uint8
+        )
+    else:
+        X = X.astype(np.uint8).to_numpy()
 
     Y = np.array(Y, dtype=np.uint8).ravel()
 
@@ -137,6 +172,11 @@ def train_xgboost():
         f.write(np.array2string(confusion_matrix(Y_test, test_pred)))
         f.write("\n\nClassification Report:\n")
         f.write(classification_report(Y_test, test_pred))
+        f.write(f"Dataset: {DATASET}\n")
+        f.write(f"Trees: {N_ESTIMATORS}\n")
+        f.write(f"Max Depth: {MAX_DEPTH}\n")
+        f.write(f"Learning Rate: {LEARNING_RATE}\n")
+        f.write(f"Random State: {RANDOM_STATE}\n")
 
     print(f"Metrics saved to {METRICS_PATH}")
     
@@ -144,6 +184,7 @@ def train_xgboost():
     
     print(model.get_params())
 
-
 if __name__ == "__main__":
-        train_xgboost()
+    train_xgboost()
+
+    print(f"\nMetrics saved to: {METRICS_PATH}")

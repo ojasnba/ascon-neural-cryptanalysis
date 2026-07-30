@@ -12,10 +12,31 @@ from sklearn.metrics import (
     classification_report,
     confusion_matrix
 )
-os.makedirs("models/rf/1m", exist_ok=True)
 
-MODEL_PATH = "models/rf/1m/rf_model.pkl"
-METRICS_PATH = "models/rf/1m/metrics.txt"
+from pathlib import Path
+
+# ===============================
+# Configuration
+# ===============================
+DATASET = "1k"          # Options: 1k, 10k, 100k, 1M
+BASE_DIR = Path(__file__).resolve().parents[2]
+
+DATASET_DIR = (
+    BASE_DIR /
+    "datasets for amrita paper" /
+    "cc" /
+    DATASET
+)
+
+RESULTS_DIR = BASE_DIR / "results"
+RESULTS_DIR.mkdir(exist_ok=True)
+
+MODELS_DIR = BASE_DIR / "models" / "rf"
+MODELS_DIR.mkdir(parents=True, exist_ok=True)
+
+MODEL_PATH = MODELS_DIR / f"rf_{DATASET}.pkl"
+METRICS_PATH = RESULTS_DIR / f"rf_{DATASET}_metrics.txt"
+
 N_ESTIMATORS = 100
 RANDOM_STATE = 42
 N_JOBS = -1
@@ -25,9 +46,8 @@ def train_random_forest():
 
     start_time = time.time()
     # Load dataset
-    dataset_path = "../datasets/cc/1M/CCdataset-new-4.csv"
-    label_path = "../datasets/cc/1M/CClabel-new-4.csv"
-
+    dataset_path = DATASET_DIR / "CCdataset-new-4.csv"
+    label_path = DATASET_DIR / "CClabel-new-4.csv"
     print("Dataset path:", os.path.abspath(dataset_path))
     print("Exists:", os.path.exists(dataset_path))
 
@@ -47,10 +67,13 @@ def train_random_forest():
     print("First sample length:", len(X.iloc[0, 0]))
     print("First 20 bits:", X.iloc[0, 0][:20])
     
-    X = np.array(
-    [[int(bit) for bit in sample] for sample in X.iloc[:, 0]],
-    dtype=np.uint8
-    )
+    if X.shape[1] == 1:
+        X = np.array(
+            [[int(bit) for bit in sample] for sample in X.iloc[:, 0]],
+            dtype=np.uint8
+        )
+    else:
+        X = X.astype(np.uint8).to_numpy()
 
     Y = np.array(Y, dtype=np.uint8).ravel()
 
@@ -131,6 +154,9 @@ def train_random_forest():
         f.write(np.array2string(confusion_matrix(Y_test, test_pred)))
         f.write("\n\nClassification Report:\n")
         f.write(classification_report(Y_test, test_pred))
+        f.write(f"Dataset: {DATASET}\n")
+        f.write(f"Trees: {N_ESTIMATORS}\n")
+        f.write(f"Random State: {RANDOM_STATE}\n")
 
     print(f"Metrics saved to {METRICS_PATH}")
     

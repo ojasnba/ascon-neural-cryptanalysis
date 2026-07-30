@@ -1,6 +1,6 @@
 import numpy as np
 import pandas as pd
-from pickle import dump
+
 #from sklearn.model_selection import train_test_split
 from keras.callbacks import ModelCheckpoint, LearningRateScheduler
 from keras.models import Model, load_model
@@ -10,17 +10,36 @@ from keras import backend as K
 from keras.regularizers import l2
 import time
 
+import tensorflow as tf
+
+np.random.seed(42)
+tf.random.set_seed(42)
+
 from sklearn.model_selection import KFold
 import os
-os.makedirs("models/2dcnn/1m", exist_ok=True)
+
 import shutil
 
 from pathlib import Path
-BASE_DIR = Path(__file__).resolve().parent
-DATASET_DIR = BASE_DIR / "datasets" / "cc" / "100k"
+# ===============================
+# Dataset Configuration
+# ===============================
+DATASET = "1k"      # Options: 1k, 10k, 100k, 1M
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATASET_DIR = BASE_DIR / "datasets for amrita paper" / "cc" / DATASET
+
+CHECKPOINT_DIR = BASE_DIR / "temp"
+CHECKPOINT_DIR.mkdir(exist_ok=True)
+
+RESULTS_DIR = BASE_DIR / "results"
+RESULTS_DIR.mkdir(exist_ok=True)
+
+print(f"Using dataset: {DATASET}")
+print(f"Dataset path: {DATASET_DIR}")
 
 bs = 5000
-wdir = './freshly_trained_nets/'
+
 
 def cyclic_lr(num_epochs, high_lr, low_lr):
   res = lambda i: low_lr + ((num_epochs-1) - i % num_epochs)/(num_epochs-1) * (high_lr - low_lr)
@@ -77,10 +96,15 @@ def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=1):
   #train and evaluate
   X = pd.read_csv(DATASET_DIR / "CCdataset-new-4.csv", header=None, dtype=str)
   Y = pd.read_csv(DATASET_DIR / "CClabel-new-4.csv", header=None) 
-  X = np.array(
-    [[int(bit) for bit in sample] for sample in X.iloc[:, 0]],
-    dtype=np.uint8
-  )
+  if X.shape[1] == 1:
+    # One column containing a 640-bit string
+    X = np.array(
+        [[int(bit) for bit in sample] for sample in X.iloc[:, 0]],
+        dtype=np.uint8
+    )
+  else:
+    # Already expanded into 640 columns
+    X = X.astype(np.uint8).to_numpy()
 
   Y = np.array(Y, dtype=np.uint8).reshape(-1,1)
 
@@ -106,7 +130,8 @@ def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=1):
     #create learnrate schedule
     lr = LearningRateScheduler(cyclic_lr(10,0.002, 0.0001))
     #set up model checkpoint
-    check = make_checkpoint(wdir+'KFoldTempModel.h5')
+    ckpt_path = CHECKPOINT_DIR / "KFoldTempModel.h5"
+    check = make_checkpoint(str(ckpt_path))
     
     h = net.fit(X_train, Y_train, epochs=num_epochs, batch_size=bs,callbacks=[lr,check] , verbose=1, validation_data=(X_test, Y_test))
 
@@ -125,7 +150,10 @@ def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=1):
 
     if best_val_accuracy < kfold_val_accuracy:
       best_fold = i
-      shutil.copyfile(wdir + 'KFoldTempModel.h5', wdir + 'BestModel.h5')
+      best_model_path = CHECKPOINT_DIR / "BestModel.h5"
+      temp_model_path = CHECKPOINT_DIR / "KFoldTempModel.h5"
+
+      shutil.copyfile(temp_model_path,best_model_path)
       best_val_accuracy = kfold_val_accuracy
       if "accuracy" in h.history:
         best_train_accuracy = h.history["accuracy"][-1]
@@ -143,25 +171,20 @@ def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=1):
   print("Best fold:", best_fold)
   runtime = time.time() - start_time
   model = load_model(
-  wdir + "BestModel.h5",
-  compile=False
+    CHECKPOINT_DIR / "BestModel.h5",
+    compile=False
   )
-  model_json = model.to_json()
-  with open("models/2dcnn/100k/model_ascon_2d.json","w") as json_file:
-     json_file.write(model_json)
-  # serialize weights to HDF5
-  model.save_weights("models/2dcnn/100k/model_ascon_2d.weights.h5")
   
   print("Saved model to disk")
-  with open("models/2dcnn/100k/metrics.txt","w") as f:
+  with open(RESULTS_DIR / "metrics.txt", "w") as f:
     f.write(f"Runtime (hours): {runtime/3600:.2f}\n")
     f.write(f"Best Fold: {best_fold}\n")
     f.write(f"Best Training Accuracy: {best_train_accuracy}\n")
     f.write(f"Best Validation Accuracy: {best_val_accuracy}\n")
     f.write(f"Depth: {depth}\n")
-    f.write("Rounds: 4\n")
-    f.write("Epochs: 5\n")
-    f.write("K-Folds: 6\n")
-  
+    f.write(f"Epochs: {num_epochs}\n")
+    f.write(f"K-Folds: {kf.get_n_splits()}\n")
+    f.write(f"Depth: {depth}\n")
   return(model, h)
-train_ascon_distinguisher(10, depth=4)
+if __name__ == "__main__":
+    train_ascon_distinguisher(10, depth=4)

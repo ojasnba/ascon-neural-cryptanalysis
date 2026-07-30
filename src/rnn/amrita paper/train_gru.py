@@ -4,25 +4,47 @@ import numpy as np
 import pandas as pd
 from pickle import dump
 import os
+
+from keras.layers import GRU, LSTM
   
 
 from keras.callbacks import ModelCheckpoint, LearningRateScheduler
 from keras.models import Model, load_model
-from keras.layers import Input, LSTM, Dense, Dropout
+
+from keras.layers import (
+    Input,
+    GRU,
+    LSTM,
+    Dense,
+    Dropout
+)
 
 from sklearn.model_selection import KFold
 import os
-os.makedirs("models/rnn/lstm/1m", exist_ok=True)
 import shutil
 
+import tensorflow as tf
 
+np.random.seed(42)
+tf.random.set_seed(42)
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-DATASET_DIR = BASE_DIR / "datasets" / "cc" / "10k"
+# ===============================
+# Model Configuration
+# ===============================
+MODEL_TYPE = "gru"      # Options: "gru", "lstm"
+
+DATASET= "1k"           # Options: "1k","10k","100k","1M"
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+DATASET_DIR = (BASE_DIR /"datasets for amrita paper" /"cc" /DATASET)
+
+CHECKPOINT_DIR = BASE_DIR / "temp"
+CHECKPOINT_DIR.mkdir(exist_ok=True)
+
+RESULTS_DIR = BASE_DIR / "results"
+RESULTS_DIR.mkdir(exist_ok=True)
 
 bs = 1024;
-wdir = './freshly_trained_nets/'
-os.makedirs(wdir, exist_ok=True)
 
 def cyclic_lr(num_epochs, high_lr, low_lr):
   res = lambda i: low_lr + ((num_epochs-1) - i % num_epochs)/(num_epochs-1) * (high_lr - low_lr);
@@ -32,26 +54,49 @@ def make_checkpoint(datei):
   res = ModelCheckpoint(datei, monitor='val_loss', save_best_only = True);
   return(res);
 
-def make_lstm(hidden_units1=128, hidden_units2=64):
+def make_rnn(model_type="gru",
+             hidden_units1=128,
+             hidden_units2=64):
 
-   inp = Input(shape=(640, 1))
+    inp = Input(shape=(640,1))
 
-   x = LSTM(hidden_units1, return_sequences=True)(inp)
-   x = Dropout(0.3)(x)
+    if model_type.lower() == "gru":
 
-   x = LSTM(hidden_units2)(x)
-   x = Dropout(0.3)(x)
+        x = GRU(hidden_units1,
+                return_sequences=True)(inp)
 
-   x = Dense(64, activation="relu")(x)
+        x = Dropout(0.3)(x)
 
-   out = Dense(1, activation="sigmoid")(x)
+        x = GRU(hidden_units2)(x)
 
-   model = Model(inputs=inp, outputs=out)
+    elif model_type.lower() == "lstm":
 
-   return model
+        x = LSTM(hidden_units1,
+                 return_sequences=True)(inp)
+
+        x = Dropout(0.3)(x)
+
+        x = LSTM(hidden_units2)(x)
+
+    else:
+        raise ValueError(
+            "model_type must be 'gru' or 'lstm'"
+        )
+
+    x = Dropout(0.3)(x)
+
+    x = Dense(64,
+              activation="relu")(x)
+
+    out = Dense(
+        1,
+        activation="sigmoid"
+    )(x)
+
+    return Model(inp, out)
 
 
-def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=3):
+def train_ascon_distinguisher(num_epochs):
   #train and evaluate
   X = pd.read_csv(DATASET_DIR / "CCdataset-new-4.csv", header=None, dtype=str)
   Y = pd.read_csv(DATASET_DIR / "CClabel-new-4.csv", header=None) 
@@ -59,7 +104,13 @@ def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=3):
   print("Raw Y shape:", Y.shape)
   print("First sample length:", len(X.iloc[0, 0]))
   print("First 20 bits:", X.iloc[0, 0][:20])
-  X = np.array([[int(bit) for bit in row] for row in X[0]],dtype=np.uint8)
+  if X.shape[1] == 1:
+    X = np.array(
+        [[int(bit) for bit in row] for row in X.iloc[:, 0]],
+        dtype=np.uint8
+    )
+  else:
+    X = X.astype(np.uint8).to_numpy()
   Y = np.array(Y, dtype=np.uint8).reshape(-1, 1)
   print("Converted X shape:", X.shape)
   print("Converted Y shape:", Y.shape)
@@ -87,13 +138,13 @@ def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=3):
     Y_train, Y_test = Y[train_index], Y[test_index]
 
     #create the network
-    net = make_lstm()
+    net = make_rnn(MODEL_TYPE)
     net.compile(optimizer='adam',loss='mse',metrics=['acc'])
     #create learnrate schedule
     lr = LearningRateScheduler(cyclic_lr(10,0.002, 0.0001))
     #set up model checkpoint
-    check = make_checkpoint(wdir+'KFoldTempModel.h5')
-    
+    ckpt_path = CHECKPOINT_DIR / "KFoldTempModel.h5"
+    check = make_checkpoint(str(ckpt_path))
     h = net.fit(X_train, Y_train, epochs=num_epochs, batch_size=bs,callbacks=[lr,check] , verbose=1, validation_data=(X_test, Y_test))
     print(h.history.keys())
     print("======="*12, end="\n\n\n")
@@ -102,23 +153,25 @@ def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=3):
     else:
         kfold_val_accuracy = np.max(h.history["val_acc"])
     if best_val_accuracy<kfold_val_accuracy:
-      shutil.copyfile(wdir+'KFoldTempModel.h5', wdir+'BestModel.h5')
+      best_model_path = CHECKPOINT_DIR / f"BestModel_{MODEL_TYPE}.h5"
+      temp_model_path = CHECKPOINT_DIR / "KFoldTempModel.h5"
+
+      shutil.copyfile(temp_model_path,best_model_path)
       best_val_accuracy=kfold_val_accuracy
     
     del net
     i+=1
-          
+  
   del X,Y
   print("Best validation accuracy: ", best_val_accuracy)
   
-  model = load_model(wdir+'BestModel.h5', compile=False)
-  model_json = model.to_json()
-  with open("models/rnn/lstm/1m/model_ascon_lstm.json", "w") as json_file:
-      json_file.write(model_json)
-  # serialize weights to HDF5
-  model.save_weights("models/rnn/lstm/1m/model_ascon_lstm.weights.h5")
+  best_model_path = CHECKPOINT_DIR / f"BestModel_{MODEL_TYPE}.h5"
   print("Saved model to disk")
-  with open("models/rnn/lstm/1m/metrics.txt", "w") as f:
+  with open(RESULTS_DIR / f"{MODEL_TYPE}_metrics.txt", "w") as f:
+
+    f.write(f"Model: {MODEL_TYPE.upper()}\n")
+    f.write(f"Best Validation Accuracy: {best_val_accuracy}\n")
+
     f.write(f"Best Validation Accuracy: {best_val_accuracy}\n")
 
     if "accuracy" in h.history:
@@ -133,6 +186,15 @@ def train_ascon_distinguisher(num_epochs, num_rounds=7, depth=3):
 
     f.write(f"Training Loss: {h.history['loss'][-1]}\n")
     f.write(f"Validation Loss: {h.history['val_loss'][-1]}\n")
-  return(model, h)
+    if best_model_path.exists():
+        return str(best_model_path), h
 
-train_ascon_distinguisher(5)
+    return None, h
+
+if __name__ == "__main__":
+    train_ascon_distinguisher(5)
+
+    print(
+        f"\nMetrics saved to: "
+        f"{RESULTS_DIR / f'{MODEL_TYPE}_metrics.txt'}"
+    )
